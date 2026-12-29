@@ -1,0 +1,67 @@
+name: StudyPod TypeScript CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate package.json
+        run: node --input-type=module -e "import fs from 'node:fs'; JSON.parse(fs.readFileSync('package.json', 'utf8')); console.log('package.json is valid JSON');"
+
+      - name: TypeScript typecheck
+        run: |
+          npm install --no-save typescript @types/node
+          ./node_modules/.bin/tsc --noEmit --target es2022 --module nodenext --moduleResolution nodenext --types node --skipLibCheck src/step1-basics.ts src/server.ts
+
+      - name: Run step1-basics.ts
+        run: node --experimental-strip-types src/step1-basics.ts
+
+      - name: Smoke test server.ts endpoints
+        run: |
+          node --input-type=module -e '
+            import { spawn } from "node:child_process";
+            const proc = spawn("node", ["--experimental-strip-types", "src/server.ts"], { stdio: ["ignore", "pipe", "pipe"] });
+            let errOut = "";
+            proc.stderr.on("data", (d) => { errOut += d.toString(); });
+            const deadline = Date.now() + 10000;
+            try {
+              let ok = false;
+              while (Date.now() < deadline) {
+                try {
+                  const res = await fetch("http://localhost:3000/tasks");
+                  if (res.ok) {
+                    const data = await res.json();
+                    if (Array.isArray(data) && data.length >= 2) {
+                      const post = await fetch("http://localhost:3000/tasks", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ title: "CI Smoke Check" }),
+                      });
+                      if (post.status !== 201) throw new Error("POST /tasks returned " + post.status);
+                      console.log("GET /tasks and POST /tasks passed");
+                      ok = true;
+                      break;
+                    }
+                  }
+                } catch {}
+                await new Promise((r) => setTimeout(r, 200));
+              }
+              if (!ok) throw new Error("Server smoke check timed out. stderr=" + errOut);
+            } finally {
+              proc.kill();
+            }
+          '

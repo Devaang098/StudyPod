@@ -1,0 +1,9 @@
+{
+  "name": "study-pulse",
+  "version": "0.1.0",
+  "description": "Smartwatch-style study tracker with virtual OLED and live web app",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.ts"
+  }
+}
